@@ -1,56 +1,54 @@
 # WoW Pose Controller
 
-A Windows MVP that detects a few webcam poses locally and maps each stable pose to one keyboard tap. It starts with keyboard output paused, displays a live camera preview, and does not read or modify the game process.
+A Windows desktop app for recording a simple arm movement with a webcam, assigning it a keyboard key, and detecting that movement later. For example, choose the left arm, record one complete curl, then name it and assign `1`. The app processes pose landmarks locally and does not read or modify the game process.
 
-## Requirements
+## Requirements and setup
 
-- 64-bit Windows
-- Python 3.14 (the version pinned in `.python-version`)
-- `uv`
-- A webcam
-- An internet connection on first launch to download the pose model
+- 64-bit Windows, Python 3.14, `uv`, and a webcam
+- Internet access the first time the app starts, to download the pose model
 
-## Setup and run
-
-From the project directory in PowerShell:
+From PowerShell:
 
 ```powershell
 uv sync
 uv run main.py
 ```
 
-On first launch, the app downloads Google's MediaPipe Lite pose model to `%LOCALAPPDATA%\wow-pose-controller\` and verifies its SHA-256 checksum. Later runs use the cached model.
+The app opens a window with a camera preview and controls. The camera index defaults to `0`; change it in `config.json` if needed. On first launch, the app downloads Google's MediaPipe Lite model to `%LOCALAPPDATA%\wow-pose-controller\` and verifies its SHA-256 checksum.
 
-The camera index defaults to `0`. If the preview cannot open your camera, try another index in `config.json` (for example, `1`).
+## Record and assign an arm curl
 
-## Gestures and controls
+1. Keep the selected arm's shoulder, elbow, and wrist visible in the camera preview.
+2. Select **left** or **right** under **Arm side**.
+3. Select **Start recording**, perform one smooth curl and return your arm, then select **Stop**.
+4. Enter a gesture name and keyboard key, such as `Left-arm curl` and `1`.
+5. Select **Save gesture and key**. The saved gesture appears in the list and is available for recognition.
+6. Select a saved gesture to change its key, or delete it from the list.
 
-The initial gestures are:
+Record one clear curl at a time. A recording needs visible movement and at least six samples. Recognition now uses only the selected arm's shoulder, elbow, and wrist, reducing them to the elbow angle. It compares recent elbow-angle samples with the recording at several speeds and triggers after two consecutive matches. You do not need to record eight separate moves or poses. The earlier recognizer compared many body landmarks, so a partially hidden or poorly tracked hip or arm could prevent an otherwise valid movement from matching.
 
-| Pose | Default key |
-| --- | --- |
-| Raise your left hand above your left shoulder | `1` |
-| Raise your right hand above your right shoulder | `2` |
-| Raise both hands above your shoulders | `3` |
+Use the **Recognition tolerance** slider to make matching stricter or looser. A higher tolerance accepts more variation but can make false matches more likely. If an old saved gesture is recognized poorly, record it again as an arm curl.
 
-A gesture must remain stable for `stable_seconds`. It triggers once and must return to neutral for `release_seconds` before it can trigger again. `cooldown_seconds` limits how quickly successive gestures can send keys. Visibility is filtered using `visibility_threshold`.
+Custom gesture templates and key assignments are saved locally in `gestures.json`. The app stores normalized pose data, not camera images or video. Existing simple raised-hand mappings remain configurable in `config.json`.
 
-Keyboard output is **paused by default**:
+## Keyboard controls
 
-- **F8**: toggle keyboard output on or off
-- **F12**: immediately pause keyboard output
-- **Q** or **Esc** while the preview window is focused: quit
-- **Ctrl+C** in the terminal: quit
+Keyboard output starts **paused**:
 
-F8 and F12 are reserved and cannot be assigned as gesture keys. While output is active, each recognized pose sends one press-and-release for its mapped key. Configure a different camera, thresholds, or mappings in `config.json`; mappings accept a single printable ASCII character or a named key such as `enter`, `space`, `up`, or `f1`.
+- **F8** or the window button toggles keyboard output.
+- **F12** or the pause state stops keyboard output.
+- Close the app window to quit.
+- **Ctrl+C** in the terminal also quits.
 
-The global F8/F12 control presses are not swallowed by the app and can also reach the focused game. Leave those keys unbound in-game.
+Each recognized gesture sends one key press and release. F8 and F12 are reserved application controls, and their key presses are not swallowed; leave them unbound in-game.
 
-## Safety and privacy
+Keyboard input is sent through the operating system. The app does not interact with the game process or bypass anti-cheat. Check the current game rules before enabling external input, and use it only where permitted.
 
-The preview and pose inference run on the local computer. The app does not save or upload camera frames. MediaPipe's published privacy notice says its Tasks APIs may send performance and usage metrics, but not the input images or video. Keyboard output is disabled until enabled with F8, and F12 pauses it even if the game has focus.
+## Privacy and troubleshooting
 
-Keyboard input is sent through the operating system; the app does not interact with the game process or bypass anti-cheat. Check the current game rules before using external input, and only enable it where permitted.
+Camera frames and pose inference stay on the local computer; frames are not saved or uploaded. MediaPipe's published privacy notice says its Tasks APIs may send performance and usage metrics, but not input images or video.
+
+If the camera does not open, check camera permissions and try another `camera_index` in `config.json`. To run the original preview instead of the recording UI, use `uv run main.py --preview-only`.
 
 ## Tests
 
@@ -60,4 +58,4 @@ Run the unit tests without a webcam:
 uv run python -m unittest discover -s tests -v
 ```
 
-The tests cover pose classification, stability/cooldown behavior, configuration validation, and keyboard press/release cleanup. Camera access and real keyboard delivery still require a manual test on the target computer.
+Tests cover pose classification, elbow-angle features, curl matching and legacy-template migration, trigger gating, configuration validation, and key-release cleanup. A physical camera and keyboard still need manual verification on the target computer.

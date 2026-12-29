@@ -5,7 +5,7 @@ from wow_pose_controller.gestures import (
     GestureStabilizer,
     build_template,
     classify_pose,
-    extract_pose_features,
+    extract_curl_feature,
 )
 
 
@@ -43,21 +43,22 @@ class GestureClassificationTests(unittest.TestCase):
 
 class PoseFeatureTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.landmarks = [TestLandmark() for _ in range(29)]
-        for index, x, y in (
-            (11, 0.4, 0.25),
-            (12, 0.6, 0.25),
-            (13, 0.35, 0.4),
-            (14, 0.65, 0.4),
-            (15, 0.3, 0.62),
-            (16, 0.7, 0.62),
-            (23, 0.42, 0.7),
-            (24, 0.58, 0.7),
-        ):
-            self.landmarks[index] = TestLandmark(x, y)
+        self.landmarks = [TestLandmark() for _ in range(17)]
+        self.landmarks[11] = TestLandmark(0.3, 0.2)
+        self.landmarks[13] = TestLandmark(0.3, 0.45)
+        self.landmarks[15] = TestLandmark(0.3, 0.7)
 
-    def test_features_are_normalized_to_torso_size_and_position(self) -> None:
-        original = extract_pose_features(self.landmarks, 0.65)
+    def test_curl_feature_tracks_elbow_angle_and_is_scale_invariant(self) -> None:
+        extended = extract_curl_feature(self.landmarks, "left", 0.65)
+        self.landmarks[15] = TestLandmark(0.55, 0.3)
+        curled = extract_curl_feature(self.landmarks, "left", 0.65)
+        self.assertIsNotNone(extended)
+        self.assertIsNotNone(curled)
+        assert extended is not None
+        assert curled is not None
+        self.assertAlmostEqual(extended[0], 1.0)
+        self.assertLess(curled[0], extended[0])
+
         scaled = [
             TestLandmark(
                 0.5 + (landmark.x - 0.5) * 0.8,
@@ -66,27 +67,22 @@ class PoseFeatureTests(unittest.TestCase):
             )
             for landmark in self.landmarks
         ]
-        transformed = extract_pose_features(scaled, 0.65)
+        transformed = extract_curl_feature(scaled, "left", 0.65)
 
-        assert original is not None
         assert transformed is not None
-        for first, second in zip(original, transformed):
-            self.assertAlmostEqual(first, second)
+        self.assertAlmostEqual(curled[0], transformed[0])
 
-    def test_missing_body_landmark_rejects_sample(self) -> None:
-        self.landmarks[15].visibility = 0.1
-        self.assertIsNone(extract_pose_features(self.landmarks, 0.65))
+    def test_missing_arm_landmark_rejects_sample(self) -> None:
+        self.landmarks[15].visibility = 0.4
+        self.assertIsNone(extract_curl_feature(self.landmarks, "left", 0.65))
 
     def test_template_requires_real_motion_and_resamples_frames(self) -> None:
-        movement = [
-            (index / 9, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-            for index in range(10)
-        ]
+        movement = [(index / 9,) for index in range(10)]
         template = build_template(movement)
 
         self.assertEqual(len(template), 24)
         with self.assertRaisesRegex(ValueError, "enough movement"):
-            build_template([(0.0,) * 16] * 10)
+            build_template([(0.0,)] * 10)
 
 
 class GestureStabilizerTests(unittest.TestCase):

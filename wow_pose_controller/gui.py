@@ -16,18 +16,20 @@ from pynput import keyboard
 
 from wow_pose_controller.config import AppConfig
 from wow_pose_controller.gestures import (
+    ArmSide,
     GestureStabilizer,
     Landmark,
     PoseFeature,
     build_template,
     classify_pose,
-    extract_pose_features,
+    extract_curl_feature,
 )
 from wow_pose_controller.keyboard_output import KeyboardOutput, resolve_key
 from wow_pose_controller.model import ensure_pose_model
 from wow_pose_controller.recognition import (
     MAX_GESTURES,
     MotionMatcher,
+    MotionTriggerGate,
     RecordedGesture,
     save_gestures,
 )
@@ -101,7 +103,7 @@ class PoseControllerGUI:
         self.gestures = gestures
         self.matcher = MotionMatcher(gestures)
         self.static_gate = self._new_gate()
-        self.custom_gate = self._new_gate()
+        self.custom_gate = self._new_motion_gate()
         self._cleanup = ExitStack()
         self._camera: Any | None = None
         self._landmarker: Any | None = None
@@ -112,6 +114,7 @@ class PoseControllerGUI:
         self._output_enabled = False
         self._recording = False
         self._recording_started = 0.0
+        self._recording_side: ArmSide = "left"
         self._recording_samples: list[PoseFeature] = []
         self._pending_template: tuple[PoseFeature, ...] | None = None
         self._last_sample_at = 0.0
@@ -130,6 +133,12 @@ class PoseControllerGUI:
     def _new_gate(self) -> GestureStabilizer:
         return GestureStabilizer(
             stable_seconds=self.config.stable_seconds,
+            release_seconds=self.config.release_seconds,
+            cooldown_seconds=self.config.cooldown_seconds,
+        )
+
+    def _new_motion_gate(self) -> MotionTriggerGate:
+        return MotionTriggerGate(
             release_seconds=self.config.release_seconds,
             cooldown_seconds=self.config.cooldown_seconds,
         )
@@ -190,9 +199,20 @@ class PoseControllerGUI:
         ttk.Entry(record_frame, textvariable=self.key_var, width=12).grid(
             row=1, column=1, sticky="w", pady=(6, 0)
         )
+        ttk.Label(record_frame, text="Arm side").grid(
+            row=2, column=0, sticky="w", padx=(0, 8), pady=(6, 0)
+        )
+        self.side_var = tk.StringVar(value="left")
+        ttk.Combobox(
+            record_frame,
+            textvariable=self.side_var,
+            values=("left", "right"),
+            state="readonly",
+            width=10,
+        ).grid(row=2, column=1, sticky="w", pady=(6, 0))
 
         record_buttons = ttk.Frame(record_frame)
-        record_buttons.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        record_buttons.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
         self.start_button = ttk.Button(
             record_buttons,
             text="Start recording",
@@ -225,14 +245,16 @@ class PoseControllerGUI:
         list_frame.rowconfigure(0, weight=1)
         self.gesture_list = ttk.Treeview(
             list_frame,
-            columns=("name", "key"),
+            columns=("name", "side", "key"),
             show="headings",
             height=7,
             selectmode="browse",
         )
         self.gesture_list.heading("name", text="Gesture")
+        self.gesture_list.heading("side", text="Arm")
         self.gesture_list.heading("key", text="Key")
         self.gesture_list.column("name", width=220, anchor="w")
+        self.gesture_list.column("side", width=65, anchor="center")
         self.gesture_list.column("key", width=70, anchor="center")
         self.gesture_list.grid(row=0, column=0, sticky="nsew")
         self.gesture_list.bind("<<TreeviewSelect>>", self._select_gesture)
@@ -253,12 +275,12 @@ class PoseControllerGUI:
 
         tolerance_frame = ttk.LabelFrame(panel, text="Recognition tolerance", padding=8)
         tolerance_frame.grid(row=7, column=0, sticky="ew", pady=(10, 0))
-        self.tolerance_var = tk.DoubleVar(value=0.25)
-        self.tolerance_value = tk.StringVar(value="0.25")
+        self.tolerance_var = tk.DoubleVar(value=0.18)
+        self.tolerance_value = tk.StringVar(value="0.18")
         ttk.Scale(
             tolerance_frame,
             from_=0.05,
-            to=0.8,
+            to=0.5,
             variable=self.tolerance_var,
             command=self._update_tolerance_label,
         ).grid(row=0, column=0, sticky="ew")
@@ -367,30 +389,50 @@ class PoseControllerGUI:
                 self._send_key(static_trigger, key_name)
                 static_action = True
 
-        feature = (
-            extract_pose_features(landmarks, self.config.visibility_threshold)
-            if landmarks is not None
-            else None
-        )
         if self._recording:
+            feature = (
+                extract_curl_feature(
+                    landmarks,
+                    self._recording_side,
+                    self.config.visibility_threshold,
+                )
+                if landmarks is not None
+                else None
+            )
             if feature is not None:
                 self._recording_samples.append(feature)
             elapsed = now - self._recording_started
             self.pose_text.set(
-                f"Recording movement: {len(self._recording_samples)} samples, {elapsed:.1f}s"
+                f"Recording {self._recording_side}-arm curl: "
+                f"{len(self._recording_samples)} samples, {elapsed:.1f}s"
             )
             if elapsed >= MAX_RECORDING_SECONDS:
                 self._stop_recording()
             return
 
-        match = self.matcher.match(feature, self.tolerance_var.get())
-        self.pose_text.set(
-            f"Matched gesture: {match.name} (distance {match.distance:.2f})"
-            if match
-            else "Pose: no custom match"
-        )
-        matched_name = match.name if match else None
-        triggered = self.custom_gate.update(matched_name, now)
+        features: dict[ArmSide, PoseFeature | None] = {
+            side: (
+                extract_curl_feature(landmarks, side, self.config.visibility_threshold)
+                if landmarks is not None
+                else None
+            )
+            for side in ("left", "right")
+        }
+        match = self.matcher.match(features)
+        tolerance = self.tolerance_var.get()
+        accepted_match = match if match is not None and match.distance <= tolerance else None
+        if match is None:
+            if any(feature is not None for feature in features.values()):
+                self.pose_text.set("No moving curl match yet; perform a full curl.")
+            else:
+                self.pose_text.set("Arm landmarks unavailable; keep shoulder, elbow, and wrist visible.")
+        else:
+            match_state = "match" if accepted_match is not None else "outside tolerance"
+            self.pose_text.set(
+                f"Closest: {match.name} ({match.distance:.2f}, {match_state}; "
+                f"limit {tolerance:.2f})"
+            )
+        triggered = self.custom_gate.update(accepted_match, now)
         if triggered is not None and not static_action:
             gesture = next((item for item in self.gestures if item.name == triggered), None)
             if gesture is not None:
@@ -457,9 +499,10 @@ class PoseControllerGUI:
         self.save_button.configure(state="disabled")
         self._recording_samples = []
         self._recording_started = time.monotonic()
+        self._recording_side = "right" if self.side_var.get() == "right" else "left"
         self._recording = True
         self.matcher.reset()
-        self.custom_gate = self._new_gate()
+        self.custom_gate = self._new_motion_gate()
         self._set_output_enabled(False)
         self.start_button.configure(state="disabled")
         self.stop_button.configure(state="normal")
@@ -502,7 +545,12 @@ class PoseControllerGUI:
             return
         try:
             resolve_key(key_name)
-            gesture = RecordedGesture(name, key_name, self._pending_template)
+            gesture = RecordedGesture(
+                name,
+                key_name,
+                self._recording_side,
+                self._pending_template,
+            )
             updated = [*self.gestures, gesture]
             save_gestures(self.gestures_path, updated)
         except (OSError, ValueError) as error:
@@ -511,7 +559,7 @@ class PoseControllerGUI:
 
         self.gestures = updated
         self.matcher = MotionMatcher(self.gestures)
-        self.custom_gate = self._new_gate()
+        self.custom_gate = self._new_motion_gate()
         self._pending_template = None
         self.name_var.set("")
         self.key_var.set("")
@@ -530,7 +578,12 @@ class PoseControllerGUI:
             resolve_key(key_name)
             updated = list(self.gestures)
             current = updated[index]
-            updated[index] = RecordedGesture(current.name, key_name, current.template)
+            updated[index] = RecordedGesture(
+                current.name,
+                key_name,
+                current.side,
+                current.template,
+            )
             save_gestures(self.gestures_path, updated)
         except (OSError, ValueError, IndexError) as error:
             messagebox.showerror("Could not change key", str(error), parent=self.root)
@@ -562,7 +615,7 @@ class PoseControllerGUI:
             return
         self.gestures = updated
         self.matcher = MotionMatcher(self.gestures)
-        self.custom_gate = self._new_gate()
+        self.custom_gate = self._new_motion_gate()
         self._refresh_gesture_list()
         self.status_text.set(f"Deleted {gesture.name!r}.")
 
@@ -572,6 +625,7 @@ class PoseControllerGUI:
             index = int(selection[0])
             if index < len(self.gestures):
                 self.key_var.set(self.gestures[index].key)
+                self.side_var.set(self.gestures[index].side)
 
     def _refresh_gesture_list(self) -> None:
         self.gesture_list.delete(*self.gesture_list.get_children())
@@ -580,7 +634,7 @@ class PoseControllerGUI:
                 "",
                 "end",
                 iid=str(index),
-                values=(gesture.name, gesture.key),
+                values=(gesture.name, gesture.side, gesture.key),
             )
 
     def _update_tolerance_label(self, value: str) -> None:

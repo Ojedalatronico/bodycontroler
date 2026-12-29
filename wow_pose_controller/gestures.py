@@ -4,11 +4,11 @@ from typing import Literal, Protocol
 
 GestureName = Literal["left_hand_up", "right_hand_up", "both_hands_up"]
 GESTURES: tuple[GestureName, ...] = ("left_hand_up", "right_hand_up", "both_hands_up")
+ArmSide = Literal["left", "right"]
 PoseFeature = tuple[float, ...]
-FEATURE_LANDMARKS = (11, 12, 13, 14, 15, 16, 23, 24)
-FEATURE_SIZE = len(FEATURE_LANDMARKS) * 2
+FEATURE_SIZE = 1
 TEMPLATE_SAMPLE_COUNT = 24
-MIN_RECORDING_SAMPLES = 8
+MIN_RECORDING_SAMPLES = 6
 
 
 class Landmark(Protocol):
@@ -17,16 +17,26 @@ class Landmark(Protocol):
     visibility: float
 
 
-def extract_pose_features(
+def extract_curl_feature(
     landmarks: Sequence[Landmark],
+    side: ArmSide,
     visibility_threshold: float,
 ) -> PoseFeature | None:
     if not 0 <= visibility_threshold <= 1:
         raise ValueError("visibility_threshold must be between zero and one.")
-    if len(landmarks) <= max(FEATURE_LANDMARKS):
+    if side == "left":
+        shoulder_index, elbow_index, wrist_index = 11, 13, 15
+    elif side == "right":
+        shoulder_index, elbow_index, wrist_index = 12, 14, 16
+    else:
+        raise ValueError("side must be 'left' or 'right'.")
+    if len(landmarks) <= wrist_index:
         return None
 
-    points = [landmarks[index] for index in FEATURE_LANDMARKS]
+    shoulder = landmarks[shoulder_index]
+    elbow = landmarks[elbow_index]
+    wrist = landmarks[wrist_index]
+    points = (shoulder, elbow, wrist)
     if any(
         landmark.visibility < visibility_threshold
         or not math.isfinite(landmark.x)
@@ -36,27 +46,17 @@ def extract_pose_features(
     ):
         return None
 
-    left_shoulder, right_shoulder, _, _, _, _, left_hip, right_hip = points
-    shoulder_center = (
-        (left_shoulder.x + right_shoulder.x) / 2,
-        (left_shoulder.y + right_shoulder.y) / 2,
-    )
-    hip_center = ((left_hip.x + right_hip.x) / 2, (left_hip.y + right_hip.y) / 2)
-    torso_scale = math.dist(shoulder_center, hip_center)
-    if torso_scale < 0.05:
+    upper_arm = (shoulder.x - elbow.x, shoulder.y - elbow.y)
+    forearm = (wrist.x - elbow.x, wrist.y - elbow.y)
+    upper_arm_length = math.hypot(*upper_arm)
+    forearm_length = math.hypot(*forearm)
+    if upper_arm_length < 0.02 or forearm_length < 0.02:
         return None
 
-    origin_x = (shoulder_center[0] + hip_center[0]) / 2
-    origin_y = (shoulder_center[1] + hip_center[1]) / 2
-    features: list[float] = []
-    for landmark in points:
-        features.extend(
-            (
-                (landmark.x - origin_x) / torso_scale,
-                (landmark.y - origin_y) / torso_scale,
-            )
-        )
-    return tuple(features)
+    cosine = sum(first * second for first, second in zip(upper_arm, forearm))
+    cosine /= upper_arm_length * forearm_length
+    angle = math.acos(max(-1.0, min(1.0, cosine)))
+    return (angle / math.pi,)
 
 
 def resample_sequence(

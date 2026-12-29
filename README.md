@@ -1,6 +1,6 @@
 # WoW Pose Controller
 
-A Windows desktop app for recording a body movement with a webcam, assigning it a keyboard key, and detecting that movement later. For example, record one complete left-arm curl, stop the recording, name it, and assign `1`. The app processes pose landmarks locally and does not read or modify the game process.
+A Windows desktop app for recording a simple arm movement with a webcam, assigning it a keyboard key, and detecting that movement later. For example, choose the left arm, record one complete curl, then name it and assign `1`. The app processes pose landmarks locally and does not read or modify the game process.
 
 ## Requirements and setup
 
@@ -16,15 +16,18 @@ uv run main.py
 
 The app opens a window with a camera preview and controls. The camera index defaults to `0`; change it in `config.json` if needed. On first launch, the app downloads Google's MediaPipe Lite model to `%LOCALAPPDATA%\wow-pose-controller\` and verifies its SHA-256 checksum.
 
-## Record and assign a movement
+## Record and assign an arm curl
 
-1. Frame your upper body and hips in the camera view so shoulders, elbows, wrists, and hips are visible.
-2. Select **Start recording**, perform one complete movement (such as one left-arm curl), then select **Stop**.
-3. Enter a gesture name and a key, such as `Left-arm curl` and `1`.
-4. Select **Save gesture and key**. The saved gesture appears in the list and is available for recognition.
-5. Select a saved gesture to change its key, or delete it from the list.
+1. Keep the selected arm's shoulder, elbow, and wrist visible in the camera preview.
+2. Select **left** or **right** under **Arm side**.
+3. Select **Start recording**, perform one smooth curl and return your arm, then select **Stop**.
+4. Enter a gesture name and keyboard key, such as `Left-arm curl` and `1`.
+5. Select **Save gesture and key**. The saved gesture appears in the list and is available for recognition.
+6. Select a saved gesture to change its key, or delete it from the list.
 
-Record one clear movement at a time. A recording needs visible motion and at least eight pose samples. The app normalizes landmarks to torso size and position, resamples the motion, and compares it with recent camera samples at several speeds. Use the **Recognition tolerance** slider to make matching stricter or looser. Higher tolerance can make false matches more likely.
+Record one clear curl at a time. A recording needs visible movement and at least six samples. Recognition now uses only the selected arm's shoulder, elbow, and wrist, reducing them to the elbow angle. It compares recent elbow-angle samples with the recording at several speeds and triggers after two consecutive matches. You do not need to record eight separate moves or poses. The earlier recognizer compared many body landmarks, so a partially hidden or poorly tracked hip or arm could prevent an otherwise valid movement from matching.
+
+Use the **Recognition tolerance** slider to make matching stricter or looser. A higher tolerance accepts more variation but can make false matches more likely. If an old saved gesture is recognized poorly, record it again as an arm curl.
 
 Custom gesture templates and key assignments are saved locally in `gestures.json`. The app stores normalized pose data, not camera images or video. Existing simple raised-hand mappings remain configurable in `config.json`.
 
@@ -55,4 +58,4 @@ Run the unit tests without a webcam:
 uv run python -m unittest discover -s tests -v
 ```
 
-Tests cover pose classification, normalized movement features, gesture matching and persistence, stability/cooldown behavior, configuration validation, and key-release cleanup. A physical camera and keyboard still need manual verification on the target computer.
+Tests cover pose classification, elbow-angle features, curl matching and legacy-template migration, trigger gating, configuration validation, and key-release cleanup. A physical camera and keyboard still need manual verification on the target computer.

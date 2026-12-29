@@ -1,6 +1,5 @@
-def main():
-    print("Hello from wow-pose-controller!")
+from wow_pose_controller.app import main
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -1,46 +1,63 @@
 # WoW Pose Controller
 
-A Python application idea for mapping body poses detected by a camera to user-selected keyboard actions. This repository currently contains only the `uv` project scaffold; pose detection and keyboard input are not implemented yet.
+A Windows MVP that detects a few webcam poses locally and maps each stable pose to one keyboard tap. It starts with keyboard output paused, displays a live camera preview, and does not read or modify the game process.
 
-## Development plan
+## Requirements
 
-1. **Define requirements and boundaries**
-   - Choose the supported operating system, camera, and a small set of poses and keys for the first prototype.
-   - Decide whether mappings are configurable and how users calibrate poses.
-   - Check the current World of Warcraft rules and use only permitted, documented input methods. Do not bypass anti-cheat systems or interact with the game process.
+- 64-bit Windows
+- Python 3.14 (the version pinned in `.python-version`)
+- `uv`
+- A webcam
+- An internet connection on first launch to download the pose model
 
-2. **Build a camera and pose-detection prototype**
-   - Add a camera capture module and select a pose-estimation library after checking its platform support and license.
-   - Process frames locally and keep image data in memory; do not save video by default.
-   - Show pose landmarks or confidence values so camera setup and lighting issues are easy to diagnose.
+## Setup and run
 
-3. **Recognize stable gestures**
-   - Define each pose using body landmarks, normalized distances, and/or joint angles.
-   - Add a short calibration flow, confidence thresholds, and consecutive-frame checks to avoid triggering on a single noisy frame.
-   - Add cooldowns and transitions between neutral and active poses to prevent repeated key presses.
-
-4. **Add controlled key mapping**
-   - Keep gesture recognition separate from a keyboard-output adapter.
-   - Start with a small, explicit mapping from recognized poses to user-selected keys.
-   - Require a visible active state, start disabled, and provide an immediate pause/stop control. Release any held key on errors, loss of focus, or shutdown.
-   - Enable game use only if it complies with the game's current rules; never implement stealth or anti-cheat evasion.
-
-5. **Test and refine**
-   - Unit-test pose classification, thresholds, cooldowns, and key-release behavior without launching the game.
-   - Test with sample or live camera frames in a harmless test window before considering any in-game use.
-   - Measure false activations and missed gestures, then tune calibration and thresholds.
-
-6. **Package and document**
-   - Add only the selected runtime and development dependencies with `uv`.
-   - Document camera setup, calibration, mappings, privacy behavior, limitations, and the stop control.
-   - Add configuration and packaging only after the prototype requirements are clear.
-
-## Current scaffold
-
-The project was created with `uv`. To run the starter program:
+From the project directory in PowerShell:
 
 ```powershell
+uv sync
 uv run main.py
 ```
 
-No camera, pose-estimation, or keyboard-control dependencies have been added yet.
+On first launch, the app downloads Google's MediaPipe Lite pose model to `%LOCALAPPDATA%\wow-pose-controller\` and verifies its SHA-256 checksum. Later runs use the cached model.
+
+The camera index defaults to `0`. If the preview cannot open your camera, try another index in `config.json` (for example, `1`).
+
+## Gestures and controls
+
+The initial gestures are:
+
+| Pose | Default key |
+| --- | --- |
+| Raise your left hand above your left shoulder | `1` |
+| Raise your right hand above your right shoulder | `2` |
+| Raise both hands above your shoulders | `3` |
+
+A gesture must remain stable for `stable_seconds`. It triggers once and must return to neutral for `release_seconds` before it can trigger again. `cooldown_seconds` limits how quickly successive gestures can send keys. Visibility is filtered using `visibility_threshold`.
+
+Keyboard output is **paused by default**:
+
+- **F8**: toggle keyboard output on or off
+- **F12**: immediately pause keyboard output
+- **Q** or **Esc** while the preview window is focused: quit
+- **Ctrl+C** in the terminal: quit
+
+F8 and F12 are reserved and cannot be assigned as gesture keys. While output is active, each recognized pose sends one press-and-release for its mapped key. Configure a different camera, thresholds, or mappings in `config.json`; mappings accept a single printable ASCII character or a named key such as `enter`, `space`, `up`, or `f1`.
+
+The global F8/F12 control presses are not swallowed by the app and can also reach the focused game. Leave those keys unbound in-game.
+
+## Safety and privacy
+
+The preview and pose inference run on the local computer. The app does not save or upload camera frames. MediaPipe's published privacy notice says its Tasks APIs may send performance and usage metrics, but not the input images or video. Keyboard output is disabled until enabled with F8, and F12 pauses it even if the game has focus.
+
+Keyboard input is sent through the operating system; the app does not interact with the game process or bypass anti-cheat. Check the current game rules before using external input, and only enable it where permitted.
+
+## Tests
+
+Run the unit tests without a webcam:
+
+```powershell
+uv run python -m unittest discover -s tests -v
+```
+
+The tests cover pose classification, stability/cooldown behavior, configuration validation, and keyboard press/release cleanup. Camera access and real keyboard delivery still require a manual test on the target computer.

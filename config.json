@@ -1,0 +1,12 @@
+{
+  "camera_index": 0,
+  "stable_seconds": 0.35,
+  "release_seconds": 0.25,
+  "cooldown_seconds": 0.8,
+  "visibility_threshold": 0.65,
+  "key_mappings": {
+    "left_hand_up": "1",
+    "right_hand_up": "2",
+    "both_hands_up": "3"
+  }
+}

@@ -1,7 +1,12 @@
 import unittest
 from dataclasses import dataclass
 
-from wow_pose_controller.gestures import GestureStabilizer, classify_pose
+from wow_pose_controller.gestures import (
+    GestureStabilizer,
+    build_template,
+    classify_pose,
+    extract_pose_features,
+)
 
 
 @dataclass
@@ -34,6 +39,54 @@ class GestureClassificationTests(unittest.TestCase):
 
     def test_returns_neutral_for_incomplete_landmarks(self) -> None:
         self.assertIsNone(classify_pose(self.landmarks[:10], 0.65))
+
+
+class PoseFeatureTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.landmarks = [TestLandmark() for _ in range(29)]
+        for index, x, y in (
+            (11, 0.4, 0.25),
+            (12, 0.6, 0.25),
+            (13, 0.35, 0.4),
+            (14, 0.65, 0.4),
+            (15, 0.3, 0.62),
+            (16, 0.7, 0.62),
+            (23, 0.42, 0.7),
+            (24, 0.58, 0.7),
+        ):
+            self.landmarks[index] = TestLandmark(x, y)
+
+    def test_features_are_normalized_to_torso_size_and_position(self) -> None:
+        original = extract_pose_features(self.landmarks, 0.65)
+        scaled = [
+            TestLandmark(
+                0.5 + (landmark.x - 0.5) * 0.8,
+                0.5 + (landmark.y - 0.5) * 0.8,
+                landmark.visibility,
+            )
+            for landmark in self.landmarks
+        ]
+        transformed = extract_pose_features(scaled, 0.65)
+
+        assert original is not None
+        assert transformed is not None
+        for first, second in zip(original, transformed):
+            self.assertAlmostEqual(first, second)
+
+    def test_missing_body_landmark_rejects_sample(self) -> None:
+        self.landmarks[15].visibility = 0.1
+        self.assertIsNone(extract_pose_features(self.landmarks, 0.65))
+
+    def test_template_requires_real_motion_and_resamples_frames(self) -> None:
+        movement = [
+            (index / 9, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            for index in range(10)
+        ]
+        template = build_template(movement)
+
+        self.assertEqual(len(template), 24)
+        with self.assertRaisesRegex(ValueError, "enough movement"):
+            build_template([(0.0,) * 16] * 10)
 
 
 class GestureStabilizerTests(unittest.TestCase):

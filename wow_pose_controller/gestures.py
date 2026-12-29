@@ -97,6 +97,12 @@ def build_template(samples: Sequence[PoseFeature]) -> tuple[PoseFeature, ...]:
         for sample in samples
     ):
         raise ValueError("The recording contains an invalid pose sample.")
+    average_motion = sum(
+        max(values) - min(values)
+        for values in zip(*samples)
+    ) / FEATURE_SIZE
+    if average_motion < 0.025:
+        raise ValueError("The recording did not contain enough movement. Record a full gesture.")
     return resample_sequence(samples)
 
 

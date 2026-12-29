@@ -1,6 +1,7 @@
 import argparse
 import queue
 import sys
+import tkinter as tk
 import time
 from contextlib import ExitStack
 from pathlib import Path
@@ -12,9 +13,11 @@ from mediapipe.tasks.python import vision
 from pynput import keyboard
 
 from wow_pose_controller.config import AppConfig, default_config_path, load_config
+from wow_pose_controller.gui import PoseControllerGUI
 from wow_pose_controller.gestures import GestureName, GestureStabilizer, Landmark, classify_pose
 from wow_pose_controller.keyboard_output import KeyboardOutput, resolve_key
 from wow_pose_controller.model import ensure_pose_model
+from wow_pose_controller.recognition import load_gestures
 
 WINDOW_NAME = "WoW Pose Controller"
 POSE_CONNECTIONS = (
@@ -225,19 +228,31 @@ def _run(config: AppConfig) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Map stable webcam poses to keyboard taps.")
+    parser = argparse.ArgumentParser(
+        description="Record movement gestures and assign them keyboard keys."
+    )
     parser.add_argument(
         "--config",
         type=Path,
         default=default_config_path(),
         help="Path to the JSON configuration file.",
     )
+    parser.add_argument(
+        "--preview-only",
+        action="store_true",
+        help="Run the original pose preview without the recording interface.",
+    )
     args = parser.parse_args()
 
     try:
         config = load_config(args.config)
-        _run(config)
-    except (OSError, RuntimeError, ValueError) as error:
+        if args.preview_only:
+            _run(config)
+            return 0
+        gestures_path = args.config.resolve().parent / "gestures.json"
+        gestures = load_gestures(gestures_path)
+        PoseControllerGUI(config, gestures_path, gestures).run()
+    except (OSError, RuntimeError, ValueError, tk.TclError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

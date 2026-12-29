@@ -16,8 +16,8 @@ from wow_pose_controller.keyboard_output import resolve_key
 
 SCHEMA_VERSION = 1
 MAX_GESTURES = 20
-MIN_WINDOW_SAMPLES = round(TEMPLATE_SAMPLE_COUNT * 0.6)
-MAX_WINDOW_SAMPLES = round(TEMPLATE_SAMPLE_COUNT * 1.4)
+MIN_WINDOW_SAMPLES = round(TEMPLATE_SAMPLE_COUNT * 0.4)
+MAX_WINDOW_SAMPLES = round(TEMPLATE_SAMPLE_COUNT * 1.6)
 
 
 @dataclass(frozen=True)
